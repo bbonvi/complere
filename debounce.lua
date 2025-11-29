@@ -1,0 +1,33 @@
+--- Debounce timer using vim.loop
+--- @module complere.debounce
+
+local uv = vim.loop
+
+local M = {}
+
+M._timer = nil
+
+--- Schedule a function to run after delay, cancelling any previous schedule
+--- @param fn function Function to call
+--- @param delay_ms number Delay in milliseconds
+function M.schedule(fn, delay_ms)
+  M.cancel()
+  M._timer = uv.new_timer()
+  M._timer:start(delay_ms, 0, vim.schedule_wrap(function()
+    M._timer:stop()
+    M._timer:close()
+    M._timer = nil
+    fn()
+  end))
+end
+
+--- Cancel any pending scheduled function
+function M.cancel()
+  if M._timer and not M._timer:is_closing() then
+    M._timer:stop()
+    M._timer:close()
+    M._timer = nil
+  end
+end
+
+return M

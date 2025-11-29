@@ -92,25 +92,27 @@ function M.post(opts)
 
   -- Queue worker
   local work = uv.new_work(worker.execute, function(data, err)
-    -- Callback runs on main thread
-    if err then
-      if on_error then on_error('worker: ' .. err) end
-      return
-    end
+    -- Callback runs in fast context, schedule to main loop
+    vim.schedule(function()
+      if err then
+        if on_error then on_error('worker: ' .. err) end
+        return
+      end
 
-    if not data then
-      if on_error then on_error('worker: no response') end
-      return
-    end
+      if not data then
+        if on_error then on_error('worker: no response') end
+        return
+      end
 
-    -- Deserialize response
-    local resp, deser_err = response.deserialize(data)
-    if not resp then
-      if on_error then on_error('deserialize: ' .. deser_err) end
-      return
-    end
+      -- Deserialize response
+      local resp, deser_err = response.deserialize(data)
+      if not resp then
+        if on_error then on_error('deserialize: ' .. deser_err) end
+        return
+      end
 
-    on_response(resp)
+      on_response(resp)
+    end)
   end)
 
   work:queue(parsed.host, parsed.port, req_str, tostring(timeout))
@@ -148,23 +150,25 @@ function M.get(opts)
   local req_str = request.serialize('GET', parsed.path, parsed.host, headers, nil)
 
   local work = uv.new_work(worker.execute, function(data, err)
-    if err then
-      if on_error then on_error('worker: ' .. err) end
-      return
-    end
+    vim.schedule(function()
+      if err then
+        if on_error then on_error('worker: ' .. err) end
+        return
+      end
 
-    if not data then
-      if on_error then on_error('worker: no response') end
-      return
-    end
+      if not data then
+        if on_error then on_error('worker: no response') end
+        return
+      end
 
-    local resp, deser_err = response.deserialize(data)
-    if not resp then
-      if on_error then on_error('deserialize: ' .. deser_err) end
-      return
-    end
+      local resp, deser_err = response.deserialize(data)
+      if not resp then
+        if on_error then on_error('deserialize: ' .. deser_err) end
+        return
+      end
 
-    on_response(resp)
+      on_response(resp)
+    end)
   end)
 
   work:queue(parsed.host, parsed.port, req_str, tostring(timeout))

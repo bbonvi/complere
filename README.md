@@ -8,7 +8,9 @@ Existing AI completion plugins are slow. The bottleneck is often the HTTP client
 
 ## Status
 
-**Phase 1 complete**: HTTP client validated at **35.4% faster** than plenary.curl (median, n=50). Further optimizations possible.
+- **Phase 1**: HTTP client — 35.4% faster than plenary.curl
+- **Phase 2**: Plugin scaffolding — config, enable/disable, health check
+- **Phase 3**: Completion engine — debounced triggering, context extraction, API requests
 
 ## Dependencies
 
@@ -17,24 +19,29 @@ Existing AI completion plugins are slow. The bottleneck is often the HTTP client
 ## Usage
 
 ```lua
-local http = require('complere.http')
-
-http.get({
-  url = 'https://api.example.com/endpoint',
-  timeout = 10,
-  on_response = function(resp)
-    print(resp.status, resp.body)
-  end,
-  on_error = function(err)
-    print('Error:', err)
-  end,
+require('complere').setup({
+  api_key = 'your-openrouter-key',  -- or set OPENROUTER_API_KEY env var
+  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
+  debounce_ms = 1000,
 })
+```
 
-http.post({
-  url = 'https://api.example.com/endpoint',
-  headers = { ['Content-Type'] = 'application/json' },
-  body = '{"key": "value"}',
-  on_response = function(resp) end,
-  on_error = function(err) end,
-})
+Commands:
+- `:ComplereEnable` — start completion engine
+- `:ComplereDisable` — stop completion engine
+- `:ComplereStatus` — show current state
+
+## Config
+
+```lua
+{
+  endpoint = 'https://openrouter.ai/api/v1/chat/completions',
+  api_key = nil,                    -- required
+  debounce_ms = 1000,               -- delay before triggering
+  min_chars = 0,                    -- min chars before cursor to trigger
+  context_lines_before = 50,        -- lines of context
+  context_lines_after = 10,
+  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
+  max_tokens = 128,
+}
 ```

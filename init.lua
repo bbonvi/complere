@@ -1,6 +1,7 @@
 local M = {}
 
 local config = require('complere.config')
+local engine = require('complere.engine')
 
 M.enabled = false
 
@@ -41,6 +42,7 @@ function M.enable()
     return
   end
   M.enabled = true
+  engine.attach()
   vim.notify('[complere] enabled', vim.log.levels.INFO)
 end
 
@@ -49,6 +51,7 @@ function M.disable()
     return
   end
   M.enabled = false
+  engine.detach()
   vim.notify('[complere] disabled', vim.log.levels.INFO)
 end
 

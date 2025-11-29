@@ -98,7 +98,34 @@ function M.execute(host, port, request_str, timeout_sec)
   end
 
   local header_block = raw_response:sub(1, header_end - 1)
-  local body = raw_response:sub(header_end + 4)
+  local raw_body = raw_response:sub(header_end + 4)
+
+  -- Check for chunked transfer encoding
+  local is_chunked = header_block:lower():find('transfer%-encoding:%s*chunked')
+  local body
+  if is_chunked then
+    -- Decode chunked transfer encoding
+    local decoded = {}
+    local pos = 1
+    while pos <= #raw_body do
+      -- Read chunk size (hex)
+      local line_end = raw_body:find('\r\n', pos, true)
+      if not line_end then break end
+      local size_hex = raw_body:sub(pos, line_end - 1)
+      local chunk_size = tonumber(size_hex, 16)
+      if not chunk_size or chunk_size == 0 then break end
+      -- Read chunk data
+      local chunk_start = line_end + 2
+      local chunk_end = chunk_start + chunk_size - 1
+      if chunk_end > #raw_body then break end
+      table.insert(decoded, raw_body:sub(chunk_start, chunk_end))
+      -- Skip trailing CRLF
+      pos = chunk_end + 3
+    end
+    body = table.concat(decoded)
+  else
+    body = raw_body
+  end
 
   -- Extract status
   local status = header_block:match('^HTTP/1%.%d (%d+)')

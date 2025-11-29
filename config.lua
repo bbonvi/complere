@@ -8,6 +8,12 @@ M.defaults = {
     accept = '<Tab>',
     dismiss = '<C-]>',
   },
+  -- Phase 3: Completion engine
+  min_chars = 0,
+  context_lines_before = 50,
+  context_lines_after = 10,
+  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
+  max_tokens = 128,
 }
 
 M._current = nil
@@ -52,6 +58,47 @@ function M.validate(opts)
 
   if opts.keymaps ~= nil and type(opts.keymaps) ~= 'table' then
     return { ok = false, error = 'keymaps must be a table' }
+  end
+
+  -- Phase 3 config validation
+  if opts.min_chars ~= nil then
+    if type(opts.min_chars) ~= 'number' then
+      return { ok = false, error = 'min_chars must be a number' }
+    end
+    if opts.min_chars < 0 then
+      return { ok = false, error = 'min_chars must be >= 0' }
+    end
+  end
+
+  if opts.context_lines_before ~= nil then
+    if type(opts.context_lines_before) ~= 'number' then
+      return { ok = false, error = 'context_lines_before must be a number' }
+    end
+    if opts.context_lines_before < 0 then
+      return { ok = false, error = 'context_lines_before must be >= 0' }
+    end
+  end
+
+  if opts.context_lines_after ~= nil then
+    if type(opts.context_lines_after) ~= 'number' then
+      return { ok = false, error = 'context_lines_after must be a number' }
+    end
+    if opts.context_lines_after < 0 then
+      return { ok = false, error = 'context_lines_after must be >= 0' }
+    end
+  end
+
+  if opts.model ~= nil and type(opts.model) ~= 'string' then
+    return { ok = false, error = 'model must be a string' }
+  end
+
+  if opts.max_tokens ~= nil then
+    if type(opts.max_tokens) ~= 'number' then
+      return { ok = false, error = 'max_tokens must be a number' }
+    end
+    if opts.max_tokens < 1 then
+      return { ok = false, error = 'max_tokens must be >= 1' }
+    end
   end
 
   local merged = deep_merge(M.defaults, opts)
