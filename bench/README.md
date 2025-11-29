@@ -3,11 +3,8 @@
 ## Run
 
 ```bash
-# Plenary.curl baseline (~477ms)
-nvim --headless -c "lua require('complere.bench.plenary_bench').run()" -c "qa"
-
-# Thread pool approach (~327ms)
-nvim --headless -c "lua require('complere.bench.threadpool_bench').run()" -c "qa"
+# Compare http.lua vs plenary.curl (30 iterations, ~1 min)
+nvim --headless -c "lua require('complere.bench.comparison_bench').run()" -c "qa"
 ```
 
 ## Requirements
