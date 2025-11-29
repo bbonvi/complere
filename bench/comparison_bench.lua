@@ -1,5 +1,5 @@
 --- Apples-to-apples comparison: API vs plenary.curl
---- Run: nvim --headless -c "lua require('complere.bench.comparison_bench').run()" -c "qa"
+--- Run: nvim --headless -c "lua require('complere.bench.comparison_bench').run()"
 
 local uv = vim.loop
 
@@ -139,6 +139,8 @@ function M.run()
         plenary_med * 0.7, plenary_med))
     end
   end
+
+  vim.cmd('qa!')
 end
 
 return M
