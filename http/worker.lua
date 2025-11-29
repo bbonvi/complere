@@ -41,6 +41,7 @@ function M.execute(host, port, request_str, timeout_sec)
   end
 
   wrapped:sni(host)
+  wrapped:settimeout(timeout_sec)
   local hs_ok, hs_err = wrapped:dohandshake()
   if not hs_ok then
     sock:close()

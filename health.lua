@@ -22,6 +22,20 @@ function M.check()
   else
     vim.health.warn('setup() not called yet')
   end
+
+  local complere = require('complere')
+  if complere.enabled then
+    vim.health.ok('plugin enabled')
+  else
+    vim.health.info('plugin disabled')
+  end
+
+  local renderer = require('complere.renderer')
+  if renderer.has_pending() then
+    vim.health.info('ghost text pending')
+  else
+    vim.health.info('no ghost text pending')
+  end
 end
 
 return M

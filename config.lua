@@ -1,19 +1,22 @@
 local M = {}
 
 M.defaults = {
-  endpoint = 'https://openrouter.ai/api/v1/chat/completions',
+  endpoint = "https://openrouter.ai/api/v1/chat/completions",
   api_key = nil,
   debounce_ms = 1000,
   keymaps = {
-    accept = '<Tab>',
-    dismiss = '<C-]>',
+    accept = "<C-l>",
+    dismiss = "<C-]>",
   },
   -- Phase 3: Completion engine
   min_chars = 0,
   context_lines_before = 50,
-  context_lines_after = 10,
-  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
-  max_tokens = 128,
+  context_lines_after = 20,
+  -- model = "openai/gpt-5-mini",
+  model = "google/gemini-2.5-flash",
+  max_tokens = 200,
+  -- Debug logging
+  debug = false,
 }
 
 M._current = nil
@@ -21,7 +24,7 @@ M._current = nil
 local function deep_merge(base, override)
   local result = {}
   for k, v in pairs(base) do
-    if type(v) == 'table' and type(override[k]) == 'table' then
+    if type(v) == "table" and type(override[k]) == "table" then
       result[k] = deep_merge(v, override[k])
     elseif override[k] ~= nil then
       result[k] = override[k]
@@ -40,64 +43,64 @@ end
 function M.validate(opts)
   opts = opts or {}
 
-  if opts.endpoint ~= nil and type(opts.endpoint) ~= 'string' then
-    return { ok = false, error = 'endpoint must be a string' }
+  if opts.endpoint ~= nil and type(opts.endpoint) ~= "string" then
+    return { ok = false, error = "endpoint must be a string" }
   end
 
-  if opts.api_key ~= nil and type(opts.api_key) ~= 'string' then
-    return { ok = false, error = 'api_key must be a string' }
+  if opts.api_key ~= nil and type(opts.api_key) ~= "string" then
+    return { ok = false, error = "api_key must be a string" }
   end
 
-  if opts.debounce_ms ~= nil and type(opts.debounce_ms) ~= 'number' then
-    return { ok = false, error = 'debounce_ms must be a number' }
+  if opts.debounce_ms ~= nil and type(opts.debounce_ms) ~= "number" then
+    return { ok = false, error = "debounce_ms must be a number" }
   end
 
   if opts.debounce_ms ~= nil and opts.debounce_ms < 0 then
-    return { ok = false, error = 'debounce_ms must be >= 0' }
+    return { ok = false, error = "debounce_ms must be >= 0" }
   end
 
-  if opts.keymaps ~= nil and type(opts.keymaps) ~= 'table' then
-    return { ok = false, error = 'keymaps must be a table' }
+  if opts.keymaps ~= nil and type(opts.keymaps) ~= "table" then
+    return { ok = false, error = "keymaps must be a table" }
   end
 
   -- Phase 3 config validation
   if opts.min_chars ~= nil then
-    if type(opts.min_chars) ~= 'number' then
-      return { ok = false, error = 'min_chars must be a number' }
+    if type(opts.min_chars) ~= "number" then
+      return { ok = false, error = "min_chars must be a number" }
     end
     if opts.min_chars < 0 then
-      return { ok = false, error = 'min_chars must be >= 0' }
+      return { ok = false, error = "min_chars must be >= 0" }
     end
   end
 
   if opts.context_lines_before ~= nil then
-    if type(opts.context_lines_before) ~= 'number' then
-      return { ok = false, error = 'context_lines_before must be a number' }
+    if type(opts.context_lines_before) ~= "number" then
+      return { ok = false, error = "context_lines_before must be a number" }
     end
     if opts.context_lines_before < 0 then
-      return { ok = false, error = 'context_lines_before must be >= 0' }
+      return { ok = false, error = "context_lines_before must be >= 0" }
     end
   end
 
   if opts.context_lines_after ~= nil then
-    if type(opts.context_lines_after) ~= 'number' then
-      return { ok = false, error = 'context_lines_after must be a number' }
+    if type(opts.context_lines_after) ~= "number" then
+      return { ok = false, error = "context_lines_after must be a number" }
     end
     if opts.context_lines_after < 0 then
-      return { ok = false, error = 'context_lines_after must be >= 0' }
+      return { ok = false, error = "context_lines_after must be >= 0" }
     end
   end
 
-  if opts.model ~= nil and type(opts.model) ~= 'string' then
-    return { ok = false, error = 'model must be a string' }
+  if opts.model ~= nil and type(opts.model) ~= "string" then
+    return { ok = false, error = "model must be a string" }
   end
 
   if opts.max_tokens ~= nil then
-    if type(opts.max_tokens) ~= 'number' then
-      return { ok = false, error = 'max_tokens must be a number' }
+    if type(opts.max_tokens) ~= "number" then
+      return { ok = false, error = "max_tokens must be a number" }
     end
     if opts.max_tokens < 1 then
-      return { ok = false, error = 'max_tokens must be >= 1' }
+      return { ok = false, error = "max_tokens must be >= 1" }
     end
   end
 

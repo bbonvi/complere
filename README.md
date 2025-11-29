@@ -8,9 +8,12 @@ Existing AI completion plugins are slow. The bottleneck is often the HTTP client
 
 ## Status
 
-- **Phase 1**: HTTP client — 35.4% faster than plenary.curl
-- **Phase 2**: Plugin scaffolding — config, enable/disable, health check
-- **Phase 3**: Completion engine — debounced triggering, context extraction, API requests
+**Usable for daily driving.** Phases 1-4 complete.
+
+- Ghost text completions with accept (`<C-l>`) / dismiss (`<C-]>`)
+- Multiline support with auto-indentation
+- Debounced triggering in insert mode
+- 35% faster HTTP than plenary.curl
 
 ## Dependencies
 
@@ -30,6 +33,7 @@ Commands:
 - `:ComplereEnable` — start completion engine
 - `:ComplereDisable` — stop completion engine
 - `:ComplereStatus` — show current state
+- `:ComplereLogs` — open debug log (requires `debug = true`)
 
 ## Config
 
@@ -40,8 +44,17 @@ Commands:
   debounce_ms = 1000,               -- delay before triggering
   min_chars = 0,                    -- min chars before cursor to trigger
   context_lines_before = 50,        -- lines of context
-  context_lines_after = 10,
-  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
-  max_tokens = 128,
+  context_lines_after = 20,
+  model = 'google/gemini-2.5-flash',
+  max_tokens = 200,
+  keymaps = {
+    accept = '<C-l>',
+    dismiss = '<C-]>',
+  },
+  debug = false,                    -- enable request/response logging
 }
 ```
+
+## Known Limitations
+
+**Force quit on pending HTTP**: `uv.new_work` threads cannot be cancelled. If you quit Neovim while a request is in flight, the plugin calls `:cq` to force exit (non-zero exit code). Without this, Neovim hangs until the request times out. Tradeoff accepted for low-latency HTTP.

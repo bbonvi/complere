@@ -8,25 +8,50 @@ local M = {}
 --- @param config table Plugin config
 --- @return table messages Array of {role, content} messages
 function M.build(context, config)
-  local before = table.concat(context.lines_before, '\n')
+  -- Full buffer content (before cursor + after cursor)
+  local before = table.concat(context.lines_before, "\n")
   if #before > 0 then
-    before = before .. '\n'
+    before = before .. "\n"
   end
   before = before .. context.current_line_before
 
-  local system =
-    'You are a code completion assistant. Output ONLY the code that continues from the cursor. No explanations, no markdown, no extra text.'
+  local after = context.current_line_after
+  if #context.lines_after > 0 then
+    after = after .. "\n" .. table.concat(context.lines_after, "\n")
+  end
 
-  local user = string.format(
-    'File: %s (%s)\n\nCode before cursor:\n```\n%s\n```\n\nComplete the code:',
-    context.filename ~= '' and context.filename or 'untitled',
-    context.filetype ~= '' and context.filetype or 'text',
-    before
+  local full_buffer
+  if #after > 0 then
+    full_buffer = before .. "<|cursor|>" .. after
+  else
+    full_buffer = before .. "<|cursor|>"
+  end
+
+  -- Last few lines before cursor for precise continuation point
+  local recent_lines = {}
+  local lines_before_count = #context.lines_before
+  local start_idx = math.max(1, lines_before_count - 4) -- last 5 lines
+  for i = start_idx, lines_before_count do
+    table.insert(recent_lines, context.lines_before[i])
+  end
+  table.insert(recent_lines, context.current_line_before .. "<|cursor|>")
+  local continuation_point = table.concat(recent_lines, "\n")
+
+  local file_info = string.format(
+    "File: %s (%s)",
+    context.filename ~= "" and context.filename or "untitled",
+    context.filetype ~= "" and context.filetype or "text"
+  )
+
+  local system = string.format(
+    "You are a blazing fast code completion assistant for a text editor. You take input, and continue exactly from where <|cursor|> ends. Output ONLY raw code, no markdown. Output only after <|cursor|>. Take take into account context.\n\n%s\n\nFull file (<|cursor|> marks cursor):\n```\n%s\n```\n\nComplete exactly from here (take into considration whitespaces. Include new line at the beginning, but ONLY if necessry and is required in the context of a cursor. Output text only after <|cursor|>. Do not take the cursor marker literally, its just an indicator of where the cursor is currently positione. Output text only after <|cursor|>. Do not take the cursor marker literally, its just an indicator of where the cursor is currently positioned. If presented with empty function/implementation always try to solve it, do not blindly write comments and do not fill create noop implementation. Always solve a problem. Do not think inside comments. Make a oneliner if possibe, do not try to complete everything.:\n%s",
+    file_info,
+    full_buffer,
+    continuation_point
   )
 
   return {
-    { role = 'system', content = system },
-    { role = 'user', content = user },
+    { role = "system", content = system },
   }
 end
 
@@ -39,8 +64,11 @@ function M.build_body(messages, config)
     model = config.model,
     messages = messages,
     max_tokens = config.max_tokens,
-    temperature = 0,
-    stop = { '\n\n', '```' },
+    temperature = 0.8,
+    stop = { "\n\n", "```" },
+    reasoning = {
+      effort = "low",
+    },
   })
 end
 
