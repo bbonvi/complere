@@ -24,7 +24,7 @@ Existing AI completion plugins are slow. The bottleneck is often the HTTP client
 ```lua
 require('complere').setup({
   api_key = 'your-openrouter-key',  -- or set OPENROUTER_API_KEY env var
-  model = 'google/gemini-2.5-flash-lite-preview-09-2025',
+  model = 'google/gemini-2.5-flash',
   debounce_ms = 1000,
 })
 ```
