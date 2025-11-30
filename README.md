@@ -24,6 +24,8 @@ Build the HTTP daemon:
 ./scripts/build-daemon.sh
 ```
 
+Binary installs to `~/.local/bin/complere-proxy`. Ensure `~/.local/bin` is in your PATH.
+
 ## Usage
 
 ```lua
@@ -62,3 +64,21 @@ Commands:
 ```
 
 Completions auto-disable in terminal buffers, command-line windows, and floating windows.
+
+## Troubleshooting
+
+Daemon state directory: `~/.local/state/complere/`
+
+```bash
+# Check if daemon running
+cat ~/.local/state/complere/complere-proxy.pid && kill -0 $(cat ~/.local/state/complere/complere-proxy.pid)
+
+# View daemon logs
+tail -f ~/.local/state/complere/complere-proxy.log
+
+# Get daemon metrics
+kill -USR1 $(cat ~/.local/state/complere/complere-proxy.pid)
+
+# Restart daemon (auto-respawns on next completion)
+kill $(cat ~/.local/state/complere/complere-proxy.pid)
+```
