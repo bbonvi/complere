@@ -8,6 +8,7 @@ local prompt = require('complere.prompt')
 local http = require('complere.http')
 local config = require('complere.config')
 local logger = require('complere.logger')
+local renderer = require('complere.renderer')
 
 local M = {}
 
@@ -98,7 +99,7 @@ function M.on_completion(text, after)
   cleaned = strip_duplicate_suffix(cleaned, after)
 
   if cleaned ~= '' then
-    require('complere.renderer').show(cleaned)
+    renderer.show(cleaned)
   end
 end
 
@@ -121,7 +122,7 @@ function M.trigger()
   end
 
   -- Clear stale ghost text before new request
-  require('complere.renderer').clear()
+  renderer.clear()
 
   local bufnr = vim.api.nvim_get_current_buf()
   local ctx = context.extract(bufnr, cfg)
@@ -185,6 +186,10 @@ function M.attach()
   end
   M._autocmd_id = vim.api.nvim_create_autocmd('TextChangedI', {
     callback = function()
+      -- Skip during accept (accept triggers its own completion)
+      if renderer.is_accepting() then
+        return
+      end
       local cfg = config.get()
       if not cfg then
         return

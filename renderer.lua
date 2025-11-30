@@ -11,6 +11,7 @@ M._state = {
   augroup = nil,
   keymaps = {},
   accept_until = 0, -- skip dismiss until this timestamp (vim.loop.now())
+  accepting = false, -- true during accept to suppress TextChangedI
 }
 
 --- Initialize namespace (called once)
@@ -117,6 +118,8 @@ function M.accept()
   M.clear()
   -- Skip dismiss for 100ms after accept (cursor moves, mode changes during multiline)
   M._state.accept_until = vim.loop.now() + 100
+  -- Suppress TextChangedI during buffer modifications
+  M._state.accepting = true
 
   local cursor = vim.api.nvim_win_get_cursor(0)
   local row = cursor[1]
@@ -131,10 +134,6 @@ function M.accept()
     -- Single line: replace rest of line
     vim.api.nvim_set_current_line(before .. lines[1])
     vim.api.nvim_win_set_cursor(0, { row, #before + #lines[1] })
-    -- Trigger new completion after accept
-    vim.schedule(function()
-      require('complere.engine').trigger()
-    end)
   else
     -- Multiline: first line completes current, rest are new lines
     local new_lines = { before .. lines[1] }
@@ -158,12 +157,13 @@ function M.accept()
     -- Move cursor to end of last inserted line
     local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
     vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
-
-    -- Trigger new completion after accept
-    vim.schedule(function()
-      require('complere.engine').trigger()
-    end)
   end
+
+  -- Trigger new completion after accept (deferred to avoid TextChangedI race)
+  vim.schedule(function()
+    M._state.accepting = false
+    require('complere.engine').trigger()
+  end)
 
   return true
 end
@@ -172,6 +172,12 @@ end
 --- @return boolean has_pending
 function M.has_pending()
   return M._state.text ~= nil
+end
+
+--- Check if accept is in progress (suppresses TextChangedI)
+--- @return boolean is_accepting
+function M.is_accepting()
+  return M._state.accepting
 end
 
 --- Clear ghost text and invalidate pending requests
