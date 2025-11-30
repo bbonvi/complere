@@ -3,6 +3,9 @@
 
 local M = {}
 
+-- Developer configuration
+local SECTION_SEP = "\n" -- separator between sections (e.g., "\n\n" or "\n---\n")
+
 -- Section builders: each returns string[] for its portion of the prompt
 local sections = {}
 
@@ -22,7 +25,6 @@ function sections.file_info(ctx)
   local filename = ctx.filename ~= "" and ctx.filename or "untitled"
   local filetype = ctx.filetype ~= "" and ctx.filetype or "text"
   return {
-    "",
     string.format("File: %s (%s)", filename, filetype),
   }
 end
@@ -48,7 +50,6 @@ function sections.full_buffer(ctx)
   end
 
   return {
-    "",
     "Full file:",
     "```",
     buffer,
@@ -59,7 +60,6 @@ end
 --- Instructions: completion behavior rules
 function sections.instructions()
   return {
-    "",
     "Complete exactly after <|cursor|> marker.",
     "Take into consideration whitespaces.",
     "Include newline at the beginning ONLY if necessary in the context of the cursor.",
@@ -89,7 +89,6 @@ function sections.continuation(ctx)
   table.insert(recent_lines, ctx.current_line_before .. "<|cursor|>")
 
   return {
-    "",
     table.concat(recent_lines, "\n"),
   }
 end
@@ -107,22 +106,25 @@ M.default_slots = {
 --- @return table messages Array of {role, content} messages
 function M.build(context, config)
   local slots = config.prompt_slots or M.default_slots
-  local parts = {}
+  local section_outputs = {}
 
   for _, slot_name in ipairs({ "top", "middle", "bottom" }) do
     local slot_sections = slots[slot_name] or {}
     for _, entry in ipairs(slot_sections) do
       local raw_text = entry:match("^raw:(.+)$")
       if raw_text then
-        table.insert(parts, raw_text)
+        table.insert(section_outputs, raw_text)
       elseif sections[entry] then
-        vim.list_extend(parts, sections[entry](context, config))
+        local lines = sections[entry](context, config)
+        if #lines > 0 then
+          table.insert(section_outputs, table.concat(lines, "\n"))
+        end
       end
     end
   end
 
   return {
-    { role = "system", content = table.concat(parts, "\n") },
+    { role = "system", content = table.concat(section_outputs, SECTION_SEP) },
   }
 end
 
