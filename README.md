@@ -74,6 +74,7 @@ Commands:
 - `continuation` — last 5 lines before cursor (precise completion point)
 - `instructions` — completion behavior rules
 - `full_buffer` — complete file with cursor marker
+- `raw:text` — custom text (e.g., `'raw:Be concise'`)
 
 Completions auto-disable in terminal buffers, command-line windows, and floating windows.
 

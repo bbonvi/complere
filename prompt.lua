@@ -111,10 +111,12 @@ function M.build(context, config)
 
   for _, slot_name in ipairs({ "top", "middle", "bottom" }) do
     local slot_sections = slots[slot_name] or {}
-    for _, section_name in ipairs(slot_sections) do
-      local builder = sections[section_name]
-      if builder then
-        vim.list_extend(parts, builder(context, config))
+    for _, entry in ipairs(slot_sections) do
+      local raw_text = entry:match("^raw:(.+)$")
+      if raw_text then
+        table.insert(parts, raw_text)
+      elseif sections[entry] then
+        vim.list_extend(parts, sections[entry](context, config))
       end
     end
   end
