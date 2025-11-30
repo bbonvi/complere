@@ -1,10 +1,10 @@
 # Complere
 
-LLM-powered inline autocompletion plugin for Neovim. Focuses on ultra-low-latency by using a raw libuv HTTP client instead of standard approaches.
+LLM-powered inline autocompletion plugin for Neovim. Focuses on ultra-low-latency via persistent Go daemon with connection keep-alive.
 
 ## Why
 
-Existing AI completion plugins are slow. The bottleneck is often the HTTP client layer. Complere uses luasec+luasocket in libuv's thread pool with TCP_NODELAY to minimize latency.
+Existing AI completion plugins are slow. The bottleneck is often the HTTP client layer. Complere uses a persistent Go daemon that maintains keep-alive connections, eliminating per-request TLS handshake overhead.
 
 ## Status
 
@@ -13,11 +13,16 @@ Existing AI completion plugins are slow. The bottleneck is often the HTTP client
 - Ghost text completions with accept (`<C-l>`) / dismiss (`<C-]>`)
 - Multiline support with auto-indentation
 - Debounced triggering in insert mode
-- 35% faster HTTP than plenary.curl
+- 65% faster HTTP than plenary.curl
 
 ## Dependencies
 
-- `lua51-sec` (Arch: `sudo pacman -S lua51-sec`)
+- Go 1.21+ (for daemon build)
+
+Build the HTTP daemon:
+```bash
+./scripts/build-daemon.sh
+```
 
 ## Usage
 
@@ -57,7 +62,3 @@ Commands:
 ```
 
 Completions auto-disable in terminal buffers, command-line windows, and floating windows.
-
-## Known Limitations
-
-**Force quit on pending HTTP**: `uv.new_work` threads cannot be cancelled. If you quit Neovim while a request is in flight, the plugin calls `:cq` to force exit (non-zero exit code). Without this, Neovim hangs until the request times out. Tradeoff accepted for low-latency HTTP.
