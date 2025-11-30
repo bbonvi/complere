@@ -10,6 +10,7 @@ local M = {}
 local STATE_DIR = vim.fn.expand('~/.local/state/complere')
 M.SOCKET_PATH = STATE_DIR .. '/complere-proxy.sock'
 M.PID_PATH = STATE_DIR .. '/complere-proxy.pid'
+M.LOG_PATH = STATE_DIR .. '/complere-proxy.log'
 M.BINARY_PATH = vim.fn.expand('~/.local/bin/complere-proxy')
 
 -- Connection states
@@ -338,8 +339,9 @@ local function spawn_daemon(callback)
 
   spawn_in_progress = true
 
-  -- Spawn daemon detached
-  daemon_job_id = vim.fn.jobstart({ M.BINARY_PATH }, {
+  -- Spawn daemon detached, redirecting stderr to log file
+  local cmd = string.format('%s 2>>%s', M.BINARY_PATH, M.LOG_PATH)
+  daemon_job_id = vim.fn.jobstart({ 'sh', '-c', cmd }, {
     detach = true,
     on_exit = function(_, exit_code, _)
       daemon_job_id = nil
@@ -384,19 +386,29 @@ local function spawn_daemon(callback)
   end)
 end
 
+--- Clean up stale socket and pid files
+local function cleanup_stale_files()
+  pcall(os.remove, M.SOCKET_PATH)
+  pcall(os.remove, M.PID_PATH)
+end
+
 --- Ensure daemon is running, spawn if needed
 --- @param callback function(err) Called when daemon ready or on error
 local function ensure_daemon(callback)
-  -- If socket exists, daemon should be running
+  local running, _ = check_daemon_process()
+
+  -- Socket exists - verify process is actually alive
   if socket_exists() then
-    callback(nil)
-    return
+    if running then
+      callback(nil)
+      return
+    end
+    -- Stale socket from dead process, clean up
+    cleanup_stale_files()
   end
 
-  -- Check if process running but socket not yet created (race)
-  local running, _ = check_daemon_process()
+  -- Process running but socket not yet created (race during startup)
   if running then
-    -- Wait a bit for socket
     local wait_timer = uv.new_timer()
     local wait_count = 0
     wait_timer:start(SPAWN_POLL_INTERVAL, SPAWN_POLL_INTERVAL, function()

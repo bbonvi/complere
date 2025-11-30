@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -73,6 +75,28 @@ type Stats struct {
 	RequestsCanceled atomic.Int64
 	ConnectionsTotal atomic.Int64
 	ConnectionsLive  atomic.Int64
+
+	// HTTP connection reuse metrics (keep-alive effectiveness)
+	HTTPConnNew    atomic.Int64 // New TCP connections established
+	HTTPConnReused atomic.Int64 // Existing connections reused
+}
+
+// RequestTrace captures timing breakdown for a single request
+type RequestTrace struct {
+	DNSStart     time.Time
+	DNSDone      time.Time
+	ConnectStart time.Time
+	ConnectDone  time.Time
+	TLSStart     time.Time
+	TLSDone      time.Time
+	FirstByte    time.Time
+	Reused       bool
+}
+
+// ClientConn wraps a connection with write serialization
+type ClientConn struct {
+	net.Conn
+	writeMu sync.Mutex
 }
 
 // Daemon holds server state
@@ -249,13 +273,25 @@ func (d *Daemon) setupSignalHandlers() {
 
 func (d *Daemon) reportStats() {
 	uptime := time.Since(d.stats.StartTime).Truncate(time.Second)
-	log.Printf("stats: uptime=%s requests_total=%d requests_active=%d requests_canceled=%d connections_total=%d connections_live=%d",
+	httpNew := d.stats.HTTPConnNew.Load()
+	httpReused := d.stats.HTTPConnReused.Load()
+	httpTotal := httpNew + httpReused
+
+	var reuseRatio float64
+	if httpTotal > 0 {
+		reuseRatio = float64(httpReused) / float64(httpTotal) * 100
+	}
+
+	log.Printf("stats: uptime=%s requests_total=%d requests_active=%d requests_canceled=%d connections_total=%d connections_live=%d http_new=%d http_reused=%d keepalive_ratio=%.1f%%",
 		uptime,
 		d.stats.RequestsTotal.Load(),
 		d.stats.RequestsActive.Load(),
 		d.stats.RequestsCanceled.Load(),
 		d.stats.ConnectionsTotal.Load(),
 		d.stats.ConnectionsLive.Load(),
+		httpNew,
+		httpReused,
+		reuseRatio,
 	)
 }
 
@@ -319,7 +355,9 @@ func (d *Daemon) acceptLoop() {
 	}
 }
 
-func (d *Daemon) handleConnection(conn net.Conn) {
+func (d *Daemon) handleConnection(rawConn net.Conn) {
+	conn := &ClientConn{Conn: rawConn}
+
 	defer func() {
 		conn.Close()
 		live := d.stats.ConnectionsLive.Add(-1)
@@ -374,10 +412,11 @@ func (d *Daemon) handleConnection(conn net.Conn) {
 	}
 }
 
-func (d *Daemon) handleMessage(conn net.Conn, msg Message) {
+func (d *Daemon) handleMessage(conn *ClientConn, msg Message) {
 	switch msg.Type {
 	case TypeRequest, "": // Empty type defaults to request for backward compat
-		d.handleRequest(conn, msg)
+		// Handle requests concurrently to allow cancellation and parallel requests
+		go d.handleRequest(conn, msg)
 	case TypeCancel:
 		d.handleCancel(msg.ID)
 	case TypePing:
@@ -392,7 +431,7 @@ func (d *Daemon) handleMessage(conn net.Conn, msg Message) {
 	}
 }
 
-func (d *Daemon) handleRequest(conn net.Conn, msg Message) {
+func (d *Daemon) handleRequest(conn *ClientConn, msg Message) {
 	d.stats.RequestsTotal.Add(1)
 	d.stats.RequestsActive.Add(1)
 	defer d.stats.RequestsActive.Add(-1)
@@ -440,6 +479,7 @@ func (d *Daemon) handleCancel(id string) {
 
 func (d *Daemon) executeRequest(ctx context.Context, msg Message) Response {
 	t0 := time.Now()
+	trace := &RequestTrace{}
 
 	method := msg.Method
 	if method == "" {
@@ -460,6 +500,40 @@ func (d *Daemon) executeRequest(ctx context.Context, msg Message) Response {
 		httpReq.Header.Set(k, v)
 	}
 
+	// Attach trace to capture connection timing
+	clientTrace := &httptrace.ClientTrace{
+		DNSStart: func(_ httptrace.DNSStartInfo) {
+			trace.DNSStart = time.Now()
+		},
+		DNSDone: func(_ httptrace.DNSDoneInfo) {
+			trace.DNSDone = time.Now()
+		},
+		ConnectStart: func(_, _ string) {
+			trace.ConnectStart = time.Now()
+		},
+		ConnectDone: func(_, _ string, _ error) {
+			trace.ConnectDone = time.Now()
+		},
+		TLSHandshakeStart: func() {
+			trace.TLSStart = time.Now()
+		},
+		TLSHandshakeDone: func(_ tls.ConnectionState, _ error) {
+			trace.TLSDone = time.Now()
+		},
+		GotConn: func(info httptrace.GotConnInfo) {
+			trace.Reused = info.Reused
+			if info.Reused {
+				d.stats.HTTPConnReused.Add(1)
+			} else {
+				d.stats.HTTPConnNew.Add(1)
+			}
+		},
+		GotFirstResponseByte: func() {
+			trace.FirstByte = time.Now()
+		},
+	}
+	httpReq = httpReq.WithContext(httptrace.WithClientTrace(httpReq.Context(), clientTrace))
+
 	httpResp, err := d.httpClient.Do(httpReq)
 	if err != nil {
 		if ctx.Err() == context.Canceled {
@@ -478,7 +552,7 @@ func (d *Daemon) executeRequest(ctx context.Context, msg Message) Response {
 	}
 
 	elapsed := time.Since(t0)
-	log.Printf("request method=%s url=%s status=%d duration=%s", method, msg.URL, httpResp.StatusCode, elapsed)
+	d.logRequestTrace(method, msg.URL, httpResp.StatusCode, elapsed, trace, t0)
 
 	return Response{
 		Status: httpResp.StatusCode,
@@ -486,12 +560,57 @@ func (d *Daemon) executeRequest(ctx context.Context, msg Message) Response {
 	}
 }
 
-func (d *Daemon) sendResponse(conn net.Conn, resp Response) {
+func (d *Daemon) logRequestTrace(method, url string, status int, elapsed time.Duration, trace *RequestTrace, t0 time.Time) {
+	var dns, connect, tls, ttfb string
+
+	if !trace.DNSStart.IsZero() && !trace.DNSDone.IsZero() {
+		dns = trace.DNSDone.Sub(trace.DNSStart).String()
+	}
+	if !trace.ConnectStart.IsZero() && !trace.ConnectDone.IsZero() {
+		connect = trace.ConnectDone.Sub(trace.ConnectStart).String()
+	}
+	if !trace.TLSStart.IsZero() && !trace.TLSDone.IsZero() {
+		tls = trace.TLSDone.Sub(trace.TLSStart).String()
+	}
+	if !trace.FirstByte.IsZero() {
+		ttfb = trace.FirstByte.Sub(t0).String()
+	}
+
+	connStatus := "new"
+	if trace.Reused {
+		connStatus = "reused"
+	}
+
+	// Build timing breakdown only for non-reused connections
+	var timing string
+	if !trace.Reused && (dns != "" || connect != "" || tls != "") {
+		parts := []string{}
+		if dns != "" {
+			parts = append(parts, "dns="+dns)
+		}
+		if connect != "" {
+			parts = append(parts, "tcp="+connect)
+		}
+		if tls != "" {
+			parts = append(parts, "tls="+tls)
+		}
+		timing = " " + strings.Join(parts, " ")
+	}
+
+	log.Printf("request method=%s url=%s status=%d conn=%s ttfb=%s total=%s%s",
+		method, url, status, connStatus, ttfb, elapsed, timing)
+}
+
+func (d *Daemon) sendResponse(conn *ClientConn, resp Response) {
 	payload, err := json.Marshal(resp)
 	if err != nil {
 		log.Printf("marshal response error: %v", err)
 		return
 	}
+
+	// Serialize writes to prevent interleaved responses
+	conn.writeMu.Lock()
+	defer conn.writeMu.Unlock()
 
 	length := uint32(len(payload))
 	if err := binary.Write(conn, binary.BigEndian, length); err != nil {
