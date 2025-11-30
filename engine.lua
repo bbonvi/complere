@@ -14,6 +14,33 @@ local M = {}
 M._autocmd_id = nil
 M._request_gen = 0
 
+--- Check if completion should run in this buffer
+--- @param bufnr number Buffer number
+--- @return boolean
+local function should_complete(bufnr)
+  -- Block non-normal buffers (terminal, nofile, quickfix, prompt, help, etc.)
+  local buftype = vim.bo[bufnr].buftype
+  if buftype ~= '' then
+    return false
+  end
+
+  -- Block command-line window
+  if vim.fn.getcmdwintype() ~= '' then
+    return false
+  end
+
+  -- Check filetype blocklist
+  local cfg = config.get()
+  if cfg and cfg.disabled_filetypes then
+    local ft = vim.bo[bufnr].filetype
+    if cfg.disabled_filetypes[ft] then
+      return false
+    end
+  end
+
+  return true
+end
+
 --- Parse completion text from OpenAI response body
 --- @param body string Raw response body
 --- @return string? text Completion text
@@ -160,6 +187,10 @@ function M.attach()
     callback = function()
       local cfg = config.get()
       if not cfg then
+        return
+      end
+      local bufnr = vim.api.nvim_get_current_buf()
+      if not should_complete(bufnr) then
         return
       end
       debounce.schedule(M.trigger, cfg.debounce_ms, M.invalidate)

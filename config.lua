@@ -17,6 +17,8 @@ M.defaults = {
   max_tokens = 200,
   -- Debug logging
   debug = false,
+  -- Filetype blocklist (table with filetype keys set to true)
+  disabled_filetypes = {},
 }
 
 M._current = nil
@@ -102,6 +104,10 @@ function M.validate(opts)
     if opts.max_tokens < 1 then
       return { ok = false, error = "max_tokens must be >= 1" }
     end
+  end
+
+  if opts.disabled_filetypes ~= nil and type(opts.disabled_filetypes) ~= "table" then
+    return { ok = false, error = "disabled_filetypes must be a table" }
   end
 
   local merged = deep_merge(M.defaults, opts)
