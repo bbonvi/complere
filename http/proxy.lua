@@ -604,7 +604,7 @@ function M.request(opts, callback)
   if state == STATE_CONNECTED then
     do_send()
   else
-    do_connect(function(err)
+    M.connect(function(err)
       if err then
         local req = pending_requests[id]
         if req then
