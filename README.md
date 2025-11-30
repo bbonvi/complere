@@ -52,8 +52,11 @@ Commands:
     dismiss = '<C-]>',
   },
   debug = false,                    -- enable request/response logging
+  disabled_filetypes = {},          -- filetypes to skip (e.g., {'markdown' = true})
 }
 ```
+
+Completions auto-disable in terminal buffers, command-line windows, and floating windows.
 
 ## Known Limitations
 
