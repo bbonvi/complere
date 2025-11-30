@@ -43,12 +43,37 @@ function M.build(context, config)
     context.filetype ~= "" and context.filetype or "text"
   )
 
-  local system = string.format(
-    "You are a blazing fast code completion assistant for a text editor. You take input, and continue exactly from where <|cursor|> ends. Output ONLY raw code, no markdown. Output only after <|cursor|>. Take take into account context.\n\n%s\n\nFull file (<|cursor|> marks cursor):\n```\n%s\n```\n\nComplete exactly from here (take into considration whitespaces. Include new line at the beginning, but ONLY if necessry and is required in the context of a cursor. Output text only after <|cursor|>. Do not take the cursor marker literally, its just an indicator of where the cursor is currently positione. Output text only after <|cursor|>. Do not take the cursor marker literally, its just an indicator of where the cursor is currently positioned. If presented with empty function/implementation always try to solve it, do not blindly write comments and do not fill create noop implementation. Always solve a problem. Do not think inside comments. Make a oneliner if possibe, do not try to complete everything.:\n%s",
+  local system = table.concat({
+    "You are a blazing fast code completion assistant for a text editor.",
+    "You take input, and continue the text exactly from where <|cursor|> ends.",
+    "Output ONLY raw code or text, no markdown.",
+    "Output only after <|cursor|>. Treat it as an actual editor cursor.",
+    "Take into account context.",
+    "",
     file_info,
+    "",
+    "Full file:",
+    "```",
     full_buffer,
-    continuation_point
-  )
+    "```",
+    "",
+    "Complete exactly after <|cursor|> marker.",
+    "Take into consideration whitespaces.",
+    "Include newline at the beginning ONLY if necessary in the context of the cursor.",
+    "Output text only after <|cursor|>.",
+    "Do not take the cursor marker literally, it's just an indicator of where the cursor is positioned.",
+    "If presented with empty function/implementation, always try to solve it.",
+    "Do not blindly write comments or create noop implementations.",
+    "Always solve a problem.",
+    "Do not think inside comments.",
+    "Make a oneliner if possible, do not try to complete everything.",
+    "Make meaningful completion:",
+    "- Do not complete unnecessary symbols",
+    "- Do not complete punctuation only",
+    "- Do complete empty lines with meaningful text or code",
+    "",
+    continuation_point,
+  }, "\n")
 
   return {
     { role = "system", content = system },
@@ -64,7 +89,7 @@ function M.build_body(messages, config)
     model = config.model,
     messages = messages,
     max_tokens = config.max_tokens,
-    temperature = 0.8,
+    -- temperature = 0.8,
     stop = { "\n\n", "```" },
     reasoning = {
       effort = "low",
