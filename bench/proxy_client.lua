@@ -5,8 +5,8 @@ local uv = vim.loop
 
 local M = {}
 
---- Socket path for the daemon
-M.SOCKET_PATH = '/tmp/complere-proxy.sock'
+--- Socket path for the daemon (XDG-compliant)
+M.SOCKET_PATH = vim.fn.expand('~/.local/state/complere/complere-proxy.sock')
 
 --- Pack 4-byte big-endian length prefix
 --- @param len number

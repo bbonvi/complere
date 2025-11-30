@@ -54,16 +54,14 @@ function M.enable()
   renderer.setup(cfg)
   engine.attach()
 
-  -- Force quit on Neovim exit if HTTP requests pending (avoids hang)
+  -- Clean disconnect on Neovim exit (daemon manages its own lifecycle)
   if not M._leave_autocmd then
     M._leave_autocmd = vim.api.nvim_create_autocmd('VimLeavePre', {
       callback = function()
         M.disable()
-        -- If HTTP requests still pending, force quit to avoid blocking
-        local http = require('complere.http')
-        if http.has_pending() then
-          vim.cmd('cq')
-        end
+        -- Disconnect from daemon; it will idle-timeout when all clients gone
+        local proxy = require('complere.http.proxy')
+        proxy.disconnect()
       end,
     })
   end
