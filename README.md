@@ -60,8 +60,20 @@ Commands:
   },
   debug = false,                    -- enable request/response logging
   disabled_filetypes = {},          -- filetypes to skip (e.g., {'markdown' = true})
+  prompt_slots = {                  -- section ordering (see below)
+    top = { 'preamble', 'file_info', 'continuation' },
+    middle = { 'instructions' },
+    bottom = { 'full_buffer' },
+  },
 }
 ```
+
+**Prompt sections** (assignable to `top`, `middle`, `bottom` slots):
+- `preamble` — role and output format rules
+- `file_info` — filename and filetype
+- `continuation` — last 5 lines before cursor (precise completion point)
+- `instructions` — completion behavior rules
+- `full_buffer` — complete file with cursor marker
 
 Completions auto-disable in terminal buffers, command-line windows, and floating windows.
 

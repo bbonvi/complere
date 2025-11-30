@@ -11,13 +11,18 @@ M.defaults = {
   min_chars = 0,
   context_lines_before = 50,
   context_lines_after = 20,
-  -- model = "openai/gpt-5-mini",
-  model = "google/gemini-2.5-flash",
-  max_tokens = 200,
+  model = "google/gemini-2.5-flash-lite-preview-09-2025",
+  max_tokens = 128,
   -- Debug logging
   debug = false,
   -- Filetype blocklist (table with filetype keys set to true)
   disabled_filetypes = {},
+  -- Prompt section ordering (sections: preamble, file_info, full_buffer, instructions, continuation)
+  prompt_slots = {
+    top = { "preamble", "file_info", "continuation" },
+    middle = { "instructions" },
+    bottom = { "full_buffer" },
+  },
 }
 
 M._current = nil
