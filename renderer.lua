@@ -145,20 +145,22 @@ function M.accept()
     end
     vim.api.nvim_buf_set_lines(0, row - 1, row, false, new_lines)
 
-    -- Auto-indent inserted lines using = operator
+    -- Auto-indent inserted lines using = operator (atomic, no feedkeys)
     local last_lnum = row + #lines - 1
-    -- Include current line if before cursor is whitespace-only (or empty)
     local before_is_ws = before:match('^%s*$') ~= nil
     local start_lnum = before_is_ws and row or (row + 1)
-    -- Exit insert mode temporarily, apply =, return to insert
-    local indent_cmd = string.format('<Esc>%dG=%dGgi', start_lnum, last_lnum)
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(indent_cmd, true, false, true), 'n', false)
 
-    -- Move cursor to end of last inserted line and trigger new completion
+    -- Apply indent line by line using lsp util (respects indentexpr)
+    for lnum = start_lnum, last_lnum do
+      vim.cmd(string.format('silent! %dnormal! ==', lnum))
+    end
+
+    -- Move cursor to end of last inserted line
+    local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
+    vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
+
+    -- Trigger new completion after accept
     vim.schedule(function()
-      local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
-      vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
-      -- Trigger new completion after accept
       require('complere.engine').trigger()
     end)
   end
