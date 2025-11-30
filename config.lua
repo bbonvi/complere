@@ -8,7 +8,6 @@ M.defaults = {
     accept = "<C-l>",
     dismiss = "<C-]>",
   },
-  -- Phase 3: Completion engine
   min_chars = 0,
   context_lines_before = 50,
   context_lines_after = 20,
@@ -65,7 +64,6 @@ function M.validate(opts)
     return { ok = false, error = "keymaps must be a table" }
   end
 
-  -- Phase 3 config validation
   if opts.min_chars ~= nil then
     if type(opts.min_chars) ~= "number" then
       return { ok = false, error = "min_chars must be a number" }
