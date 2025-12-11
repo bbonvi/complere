@@ -7,22 +7,19 @@ M.defaults = {
   keymaps = {
     accept = "<C-l>",
     dismiss = "<C-]>",
+    toggle = "<C-\\>",
   },
   min_chars = 0,
-  context_lines_before = 50,
+  context_lines_before = 20,
   context_lines_after = 20,
-  model = "google/gemini-2.5-flash-lite-preview-09-2025",
-  max_tokens = 128,
-  -- Debug logging
+  -- model = "google/gemini-2.5-flash-lite-preview-09-2025",
+  -- model = "google/gemini-2.5-flash:latency",
+  model = "anthropic/claude-haiku-4.5:latency",
+  -- model = "deepseek/deepseek-v3.2:latency",
+  max_tokens = 1000,
   debug = false,
-  -- Filetype blocklist (table with filetype keys set to true)
   disabled_filetypes = {},
-  -- Prompt section ordering (sections: preamble, file_info, full_buffer, instructions, continuation)
-  prompt_slots = {
-    top = { "preamble", "file_info", "continuation" },
-    middle = { "instructions" },
-    bottom = { "full_buffer" },
-  },
+  prefill_lines = 1,
 }
 
 M._current = nil
@@ -111,6 +108,15 @@ function M.validate(opts)
 
   if opts.disabled_filetypes ~= nil and type(opts.disabled_filetypes) ~= "table" then
     return { ok = false, error = "disabled_filetypes must be a table" }
+  end
+
+  if opts.prefill_lines ~= nil then
+    if type(opts.prefill_lines) ~= "number" then
+      return { ok = false, error = "prefill_lines must be a number" }
+    end
+    if opts.prefill_lines < 1 then
+      return { ok = false, error = "prefill_lines must be >= 1" }
+    end
   end
 
   local merged = deep_merge(M.defaults, opts)

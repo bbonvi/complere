@@ -2,13 +2,13 @@
 --- Wires autocmds → debounce → context → prompt → http → callback
 --- @module complere.engine
 
-local debounce = require('complere.debounce')
-local context = require('complere.context')
-local prompt = require('complere.prompt')
-local http = require('complere.http')
-local config = require('complere.config')
-local logger = require('complere.logger')
-local renderer = require('complere.renderer')
+local debounce = require("complere.debounce")
+local context = require("complere.context")
+local prompt = require("complere.prompt")
+local http = require("complere.http")
+local config = require("complere.config")
+local logger = require("complere.logger")
+local renderer = require("complere.renderer")
 
 local M = {}
 
@@ -21,12 +21,12 @@ M._request_gen = 0
 local function should_complete(bufnr)
   -- Block non-normal buffers (terminal, nofile, quickfix, prompt, help, etc.)
   local buftype = vim.bo[bufnr].buftype
-  if buftype ~= '' then
+  if buftype ~= "" then
     return false
   end
 
   -- Block command-line window
-  if vim.fn.getcmdwintype() ~= '' then
+  if vim.fn.getcmdwintype() ~= "" then
     return false
   end
 
@@ -49,12 +49,12 @@ end
 function M._parse_completion(body)
   local ok, data = pcall(vim.fn.json_decode, body)
   if not ok or not data.choices or #data.choices == 0 then
-    return nil, 'invalid response'
+    return nil, "invalid response"
   end
   local choice = data.choices[1]
   local text = choice.message and choice.message.content
   if not text then
-    return nil, 'no content in response'
+    return nil, "no content in response"
   end
   return text
 end
@@ -64,7 +64,7 @@ end
 --- @param after string Text after cursor
 --- @return string Completion with duplicate suffix removed
 local function strip_duplicate_suffix(completion, after)
-  if not after or after == '' then
+  if not after or after == "" then
     return completion
   end
   -- Find longest suffix of completion that is prefix of after
@@ -84,7 +84,7 @@ end
 --- @param completion string Completion text
 --- @return string Completion with leading whitespace removed from first line
 local function strip_leading_whitespace(completion)
-  return completion:gsub('^[ \t]+', '')
+  return completion:gsub("^[ \t]+", "")
 end
 
 --- Handle successful completion
@@ -92,13 +92,21 @@ end
 --- @param after string Text after cursor (for suffix dedup)
 function M.on_completion(text, after)
   -- Strip control characters except newlines
-  local cleaned = text:gsub('[%z\1-\9\11-\31]', '')
+  local cleaned = text:gsub("[%z\1-\9\11-\31]", "")
+  -- Strip markdown code fences
+  cleaned = cleaned:gsub("^```%w*\n?", ""):gsub("\n?```$", "")
+  cleaned = cleaned:gsub("^`", ""):gsub("`$", "")
+  cleaned = cleaned:gsub("^`", ""):gsub("`$", "")
   -- Collapse 2+ consecutive newlines into single newline
-  cleaned = cleaned:gsub('\n\n+', '\n')
+  cleaned = cleaned:gsub("\n\n+", "\n")
+  -- Trim leading/trailing whitespace
+  cleaned = vim.trim(cleaned)
   -- Remove duplicate suffix that matches text after cursor
   cleaned = strip_duplicate_suffix(cleaned, after)
+  -- Trim trailing whitespace (after suffix dedup may expose more)
+  cleaned = cleaned:gsub("%s+$", "")
 
-  if cleaned ~= '' then
+  if cleaned ~= "" then
     renderer.show(cleaned)
   end
 end
@@ -138,7 +146,7 @@ function M.trigger()
   -- Capture text after cursor for suffix deduplication
   local after_cursor = ctx.current_line_after
   if #ctx.lines_after > 0 then
-    after_cursor = after_cursor .. '\n' .. table.concat(ctx.lines_after, '\n')
+    after_cursor = after_cursor .. "\n" .. table.concat(ctx.lines_after, "\n")
   end
 
   logger.log_request(body)
@@ -146,35 +154,39 @@ function M.trigger()
   M._request_gen = M._request_gen + 1
   local gen = M._request_gen
 
+  renderer.show_spinner()
+
   http.post({
     url = cfg.endpoint,
     headers = {
-      ['Content-Type'] = 'application/json',
-      ['Authorization'] = 'Bearer ' .. cfg.api_key,
+      ["Content-Type"] = "application/json",
+      ["Authorization"] = "Bearer " .. cfg.api_key,
     },
     body = body,
     on_response = function(resp)
+      renderer.hide_spinner()
       logger.log_response(resp.status, resp.body)
       if gen ~= M._request_gen then
         return
       end
       if resp.status ~= 200 then
-        vim.notify('[complere] API error: ' .. resp.status, vim.log.levels.WARN)
+        vim.notify("[complere] API error: " .. resp.status, vim.log.levels.WARN)
         return
       end
       local text, err = M._parse_completion(resp.body)
       if not text then
-        vim.notify('[complere] Parse error: ' .. err, vim.log.levels.WARN)
+        vim.notify("[complere] Parse error: " .. err, vim.log.levels.WARN)
         return
       end
       M.on_completion(text, after_cursor)
     end,
     on_error = function(err)
+      renderer.hide_spinner()
       logger.log_error(err)
       if gen ~= M._request_gen then
         return
       end
-      vim.notify('[complere] Request error: ' .. err, vim.log.levels.WARN)
+      vim.notify("[complere] Request error: " .. err, vim.log.levels.WARN)
     end,
   })
 end
@@ -184,7 +196,7 @@ function M.attach()
   if M._autocmd_id then
     return
   end
-  M._autocmd_id = vim.api.nvim_create_autocmd('TextChangedI', {
+  M._autocmd_id = vim.api.nvim_create_autocmd("TextChangedI", {
     callback = function()
       -- Skip during accept (accept triggers its own completion)
       if renderer.is_accepting() then

@@ -52,7 +52,6 @@ function M.enable()
   M.enabled = true
   local cfg = config.get()
   renderer.setup(cfg)
-  engine.attach()
 
   -- Clean disconnect on Neovim exit (daemon manages its own lifecycle)
   if not M._leave_autocmd then

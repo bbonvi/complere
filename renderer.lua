@@ -12,7 +12,16 @@ M._state = {
   keymaps = {},
   accept_until = 0, -- skip dismiss until this timestamp (vim.loop.now())
   accepting = false, -- true during accept to suppress TextChangedI
+  -- Spinner state
+  spinner_timer = nil,
+  spinner_frame = 1,
+  spinner_bufnr = nil,
+  spinner_row = nil,
+  spinner_col = nil,
 }
+
+-- Braille spinner frames
+local SPINNER_FRAMES = { '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏' }
 
 --- Initialize namespace (called once)
 function M._init_namespace()
@@ -29,9 +38,13 @@ function M._setup_highlight()
     italic = true,
     default = true,
   })
+  vim.api.nvim_set_hl(0, 'ComplereSpinner', {
+    fg = '#89b4fa',
+    default = true,
+  })
 end
 
---- Show ghost text at cursor position
+--- Show ghost text replacing entire current line
 --- @param text string Completion text to display (may be multiline)
 function M.show(text)
   if not text or text == '' then
@@ -48,12 +61,11 @@ function M.show(text)
 
   local cursor = vim.api.nvim_win_get_cursor(0)
   local row = cursor[1] - 1
-  local col = cursor[2]
   local line = vim.api.nvim_get_current_line()
   local line_len = #line
 
-  -- Trim whitespace for display only (raw text stored for accept)
-  local display_text = text:gsub('^[ \t]+', ''):gsub('%s+$', '')
+  -- Trim trailing whitespace for display only (raw text stored for accept)
+  local display_text = text:gsub('%s+$', '')
   if display_text == '' then
     return
   end
@@ -68,22 +80,21 @@ function M.show(text)
     table.insert(virt_lines, { { lines[i], 'ComplereGhost' } })
   end
 
-  -- First line goes inline, rest go as virt_lines
+  -- First line replaces entire current line (shown at col 0)
   local opts = {
     virt_text = { { first_line, 'ComplereGhost' } },
-    virt_text_pos = 'inline',
+    virt_text_pos = 'overlay',
   }
   if #virt_lines > 0 then
     opts.virt_lines = virt_lines
   end
 
-  M._state.mark_id = vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, col, opts)
+  M._state.mark_id = vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, 0, opts)
 
-  -- Overlay text after cursor with spaces (hide it visually)
-  if col < line_len then
-    local after_cursor = line:sub(col + 1)
-    local padding = string.rep(' ', #after_cursor)
-    vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, col, {
+  -- Overlay rest of line with spaces to hide it
+  if line_len > #first_line then
+    local padding = string.rep(' ', line_len - #first_line)
+    vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, #first_line, {
       end_col = line_len,
       virt_text = { { padding, 'Normal' } },
       virt_text_pos = 'overlay',
@@ -96,6 +107,7 @@ end
 
 --- Clear ghost text and reset state
 function M.clear()
+  M.hide_spinner()
   local bufnr = M._state.bufnr
   local ns_id = M._state.ns_id
 
@@ -108,7 +120,73 @@ function M.clear()
   end
 end
 
---- Accept ghost text: insert at cursor, then clear
+--- Render current spinner frame at saved position
+local function render_spinner_frame()
+  local state = M._state
+  if not state.spinner_bufnr or not vim.api.nvim_buf_is_valid(state.spinner_bufnr) then
+    return
+  end
+
+  local ns_id = M._init_namespace()
+  -- Clear previous spinner extmark
+  vim.api.nvim_buf_clear_namespace(state.spinner_bufnr, ns_id, 0, -1)
+
+  local frame = SPINNER_FRAMES[state.spinner_frame]
+  vim.api.nvim_buf_set_extmark(state.spinner_bufnr, ns_id, state.spinner_row, state.spinner_col, {
+    virt_text = { { ' ' .. frame, 'ComplereSpinner' } },
+    virt_text_pos = 'inline',
+  })
+end
+
+--- Show loading spinner at cursor position
+function M.show_spinner()
+  M._init_namespace()
+  M.hide_spinner()
+
+  local bufnr = vim.api.nvim_get_current_buf()
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+
+  local cursor = vim.api.nvim_win_get_cursor(0)
+  M._state.spinner_bufnr = bufnr
+  M._state.spinner_row = cursor[1] - 1
+  M._state.spinner_col = cursor[2]
+  M._state.spinner_frame = 1
+
+  render_spinner_frame()
+
+  -- Animate at ~10fps
+  M._state.spinner_timer = vim.loop.new_timer()
+  M._state.spinner_timer:start(0, 80, vim.schedule_wrap(function()
+    if not M._state.spinner_timer then
+      return
+    end
+    M._state.spinner_frame = (M._state.spinner_frame % #SPINNER_FRAMES) + 1
+    render_spinner_frame()
+  end))
+end
+
+--- Hide loading spinner
+function M.hide_spinner()
+  if M._state.spinner_timer then
+    M._state.spinner_timer:stop()
+    M._state.spinner_timer:close()
+    M._state.spinner_timer = nil
+  end
+
+  if M._state.spinner_bufnr and vim.api.nvim_buf_is_valid(M._state.spinner_bufnr) then
+    local ns_id = M._init_namespace()
+    vim.api.nvim_buf_clear_namespace(M._state.spinner_bufnr, ns_id, 0, -1)
+  end
+
+  M._state.spinner_bufnr = nil
+  M._state.spinner_row = nil
+  M._state.spinner_col = nil
+  M._state.spinner_frame = 1
+end
+
+--- Accept ghost text: replace current line entirely, then clear
 --- @return boolean accepted True if text was inserted
 function M.accept()
   if not M._state.text then
@@ -123,46 +201,29 @@ function M.accept()
 
   local cursor = vim.api.nvim_win_get_cursor(0)
   local row = cursor[1]
-  local col = cursor[2]
-  local line = vim.api.nvim_get_current_line()
-  local before = line:sub(1, col)
 
-  -- Split completion into lines
-  local lines = vim.split(text, '\n', { plain = true })
-
-  if #lines == 1 then
-    -- Single line: replace rest of line
-    vim.api.nvim_set_current_line(before .. lines[1])
-    vim.api.nvim_win_set_cursor(0, { row, #before + #lines[1] })
-  else
-    -- Multiline: first line completes current, rest are new lines
-    local new_lines = { before .. lines[1] }
-    for i = 2, #lines do
-      -- Strip model's whitespace, we'll auto-indent after
-      local content = lines[i]:gsub('^%s+', '')
-      table.insert(new_lines, content)
-    end
-    vim.api.nvim_buf_set_lines(0, row - 1, row, false, new_lines)
-
-    -- Auto-indent inserted lines using = operator (atomic, no feedkeys)
-    local last_lnum = row + #lines - 1
-    local before_is_ws = before:match('^%s*$') ~= nil
-    local start_lnum = before_is_ws and row or (row + 1)
-
-    -- Apply indent line by line using lsp util (respects indentexpr)
-    for lnum = start_lnum, last_lnum do
-      vim.cmd(string.format('silent! %dnormal! ==', lnum))
-    end
-
-    -- Move cursor to end of last inserted line
-    local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
-    vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
+  -- Split completion into lines, strip AI's indentation (we'll re-indent)
+  local raw_lines = vim.split(text, '\n', { plain = true })
+  local lines = {}
+  for i = 1, #raw_lines do
+    lines[i] = raw_lines[i]:gsub('^%s+', '')
   end
 
-  -- Trigger new completion after accept (deferred to avoid TextChangedI race)
+  -- Replace current line with completion (first line replaces, rest appended)
+  vim.api.nvim_buf_set_lines(0, row - 1, row, false, lines)
+
+  -- Auto-indent all inserted lines using = operator (respects indentexpr)
+  local last_lnum = row + #lines - 1
+  for lnum = row, last_lnum do
+    vim.cmd(string.format('silent! %dnormal! ==', lnum))
+  end
+
+  -- Move cursor to end of last inserted line
+  local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
+  vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
+
   vim.schedule(function()
     M._state.accepting = false
-    require('complere.engine').trigger()
   end)
 
   return true
@@ -172,6 +233,12 @@ end
 --- @return boolean has_pending
 function M.has_pending()
   return M._state.text ~= nil
+end
+
+--- Check if a completion request is in-flight (spinner visible)
+--- @return boolean is_loading
+function M.is_loading()
+  return M._state.spinner_timer ~= nil
 end
 
 --- Check if accept is in progress (suppresses TextChangedI)
@@ -229,8 +296,12 @@ function M._setup_keymaps(cfg)
   local dismiss_key = cfg.keymaps and cfg.keymaps.dismiss or '<C-]>'
 
   vim.keymap.set('i', accept_key, function()
-    M.accept()
-  end, { desc = 'Accept Complere completion' })
+    if M.has_pending() then
+      M.accept()
+    elseif not M.is_loading() then
+      require('complere.engine').trigger()
+    end
+  end, { desc = 'Accept or request Complere completion' })
   table.insert(M._state.keymaps, { mode = 'i', lhs = accept_key })
 
   vim.keymap.set('i', dismiss_key, function()
