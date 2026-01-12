@@ -12,14 +12,12 @@ M.defaults = {
   min_chars = 0,
   context_lines_before = 20,
   context_lines_after = 20,
-  -- model = "google/gemini-2.5-flash-lite-preview-09-2025",
-  -- model = "google/gemini-2.5-flash:latency",
   model = "anthropic/claude-haiku-4.5:latency",
-  -- model = "deepseek/deepseek-v3.2:latency",
-  max_tokens = 1000,
+  max_tokens = 128,
   debug = false,
   disabled_filetypes = {},
   prefill_lines = 1,
+  insert_mode = "continue", -- "replace" = replace entire line, "continue" = insert after cursor
 }
 
 M._current = nil

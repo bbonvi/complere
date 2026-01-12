@@ -100,7 +100,7 @@ function M.on_completion(text, after)
   -- Collapse 2+ consecutive newlines into single newline
   cleaned = cleaned:gsub("\n\n+", "\n")
   -- Trim leading/trailing whitespace
-  cleaned = vim.trim(cleaned)
+  -- cleaned = vim.trim(cleaned)
   -- Remove duplicate suffix that matches text after cursor
   cleaned = strip_duplicate_suffix(cleaned, after)
   -- Trim trailing whitespace (after suffix dedup may expose more)

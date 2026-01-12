@@ -49,13 +49,21 @@ Boolean variables (for {{#if}}/{{#unless}}):
 -- {{full_buffer}}</user>
 -- ]]
 
+-- local DEFAULT_TEMPLATE = [[
+-- <system>Replace <|REPLACE_ME|> line with useful code snippet. Do not output backticks. Output only raw replacement. If required to finish a snippet, then output only that. Do not start with line breaks if not necessary. If its a comment, then finish a comment. Never output your though process process.
+-- Your output must always start with this prefix (excluding backticks): `{{assistant_prefill}}`
+--
+-- File: "{{filename}}"
+-- Code:
+-- {{full_buffer_linemarker}}</system>
+-- </assistant>]]
+--
 local DEFAULT_TEMPLATE = [[
-<system>Replace <|REPLACE_ME|> line with useful code snippet. Do not output backticks. Output only raw replacement. If required to finish a snippet, then output only that. Do not start with line breaks if not necessary. If its a comment, then finish a comment. Never output your though process process.
-Your output must always start with this prefix (excluding backticks): `{{assistant_prefill}}`
+<system>Insert text after <|REPLACE_ME|> line with useful code snippet, while respecting user provided input. Do not output backticks. Output only raw replacement. If required to finish a snippet, then output only that. If whitespace is required then include it. If its a comment, then finish it. Never output your though process.
 
 File: "{{filename}}"
 Code:
-{{full_buffer_linemarker}}</system>
+{{full_buffer}}</system>
 </assistant>]]
 
 --- Compute all template variables from context
@@ -207,8 +215,8 @@ function M.build_body(messages, config)
     messages = messages,
     max_tokens = config.max_tokens,
     reasoning = {
-      -- enabled = false,
-      effort = "low",
+      enabled = false,
+      -- effort = "high",
     },
   })
 end

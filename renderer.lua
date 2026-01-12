@@ -44,7 +44,7 @@ function M._setup_highlight()
   })
 end
 
---- Show ghost text replacing entire current line
+--- Show ghost text at cursor position
 --- @param text string Completion text to display (may be multiline)
 function M.show(text)
   if not text or text == '' then
@@ -59,8 +59,12 @@ function M.show(text)
     return
   end
 
+  local cfg = require('complere.config').get()
+  local insert_mode = cfg and cfg.insert_mode or 'replace'
+
   local cursor = vim.api.nvim_win_get_cursor(0)
   local row = cursor[1] - 1
+  local col = cursor[2]
   local line = vim.api.nvim_get_current_line()
   local line_len = #line
 
@@ -80,25 +84,49 @@ function M.show(text)
     table.insert(virt_lines, { { lines[i], 'ComplereGhost' } })
   end
 
-  -- First line replaces entire current line (shown at col 0)
-  local opts = {
-    virt_text = { { first_line, 'ComplereGhost' } },
-    virt_text_pos = 'overlay',
-  }
-  if #virt_lines > 0 then
-    opts.virt_lines = virt_lines
-  end
+  if insert_mode == 'continue' then
+    -- Continue mode: insert after cursor
+    local opts = {
+      virt_text = { { first_line, 'ComplereGhost' } },
+      virt_text_pos = 'inline',
+    }
+    if #virt_lines > 0 then
+      opts.virt_lines = virt_lines
+    end
 
-  M._state.mark_id = vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, 0, opts)
+    M._state.mark_id = vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, col, opts)
 
-  -- Overlay rest of line with spaces to hide it
-  if line_len > #first_line then
-    local padding = string.rep(' ', line_len - #first_line)
-    vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, #first_line, {
-      end_col = line_len,
-      virt_text = { { padding, 'Normal' } },
+    -- Overlay text after cursor with spaces to hide it
+    if col < line_len then
+      local after_cursor = line:sub(col + 1)
+      local padding = string.rep(' ', #after_cursor)
+      vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, col, {
+        end_col = line_len,
+        virt_text = { { padding, 'Normal' } },
+        virt_text_pos = 'overlay',
+      })
+    end
+  else
+    -- Replace mode: replace entire current line
+    local opts = {
+      virt_text = { { first_line, 'ComplereGhost' } },
       virt_text_pos = 'overlay',
-    })
+    }
+    if #virt_lines > 0 then
+      opts.virt_lines = virt_lines
+    end
+
+    M._state.mark_id = vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, 0, opts)
+
+    -- Overlay rest of line with spaces to hide it
+    if line_len > #first_line then
+      local padding = string.rep(' ', line_len - #first_line)
+      vim.api.nvim_buf_set_extmark(bufnr, M._state.ns_id, row, #first_line, {
+        end_col = line_len,
+        virt_text = { { padding, 'Normal' } },
+        virt_text_pos = 'overlay',
+      })
+    end
   end
 
   M._state.bufnr = bufnr
@@ -186,7 +214,7 @@ function M.hide_spinner()
   M._state.spinner_frame = 1
 end
 
---- Accept ghost text: replace current line entirely, then clear
+--- Accept ghost text and insert into buffer
 --- @return boolean accepted True if text was inserted
 function M.accept()
   if not M._state.text then
@@ -199,28 +227,65 @@ function M.accept()
   -- Suppress TextChangedI during buffer modifications
   M._state.accepting = true
 
+  local cfg = require('complere.config').get()
+  local insert_mode = cfg and cfg.insert_mode or 'replace'
+
   local cursor = vim.api.nvim_win_get_cursor(0)
   local row = cursor[1]
+  local col = cursor[2]
 
-  -- Split completion into lines, strip AI's indentation (we'll re-indent)
+  -- Split completion into lines
   local raw_lines = vim.split(text, '\n', { plain = true })
-  local lines = {}
-  for i = 1, #raw_lines do
-    lines[i] = raw_lines[i]:gsub('^%s+', '')
+
+  if insert_mode == 'continue' then
+    -- Continue mode: insert after cursor
+    local line = vim.api.nvim_get_current_line()
+    local before = line:sub(1, col)
+    local after = line:sub(col + 1)
+
+    if #raw_lines == 1 then
+      -- Single line: insert between before and after
+      vim.api.nvim_set_current_line(before .. raw_lines[1] .. after)
+      vim.api.nvim_win_set_cursor(0, { row, col + #raw_lines[1] })
+    else
+      -- Multiline: first line completes current, last line gets 'after', middle lines as-is
+      local new_lines = { before .. raw_lines[1] }
+      for i = 2, #raw_lines - 1 do
+        new_lines[i] = raw_lines[i]
+      end
+      new_lines[#raw_lines] = raw_lines[#raw_lines] .. after
+
+      vim.api.nvim_buf_set_lines(0, row - 1, row, false, new_lines)
+
+      -- Auto-indent new lines (not first line, it keeps existing indent)
+      local last_lnum = row + #new_lines - 1
+      for lnum = row + 1, last_lnum do
+        vim.cmd(string.format('silent! %dnormal! ==', lnum))
+      end
+
+      -- Move cursor to end of inserted text on last line (before 'after')
+      local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
+      vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line - #after })
+    end
+  else
+    -- Replace mode: replace entire current line, strip AI indentation
+    local lines = {}
+    for i = 1, #raw_lines do
+      lines[i] = raw_lines[i]:gsub('^%s+', '')
+    end
+
+    vim.api.nvim_buf_set_lines(0, row - 1, row, false, lines)
+
+    -- Auto-indent all inserted lines using = operator (respects indentexpr)
+    local last_lnum = row + #lines - 1
+    for lnum = row, last_lnum do
+      vim.cmd(string.format('silent! %dnormal! ==', lnum))
+    end
+
+    -- Move cursor to end of last inserted line
+    local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
+    vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
   end
-
-  -- Replace current line with completion (first line replaces, rest appended)
-  vim.api.nvim_buf_set_lines(0, row - 1, row, false, lines)
-
-  -- Auto-indent all inserted lines using = operator (respects indentexpr)
-  local last_lnum = row + #lines - 1
-  for lnum = row, last_lnum do
-    vim.cmd(string.format('silent! %dnormal! ==', lnum))
-  end
-
-  -- Move cursor to end of last inserted line
-  local last_line = vim.api.nvim_buf_get_lines(0, last_lnum - 1, last_lnum, false)[1] or ''
-  vim.api.nvim_win_set_cursor(0, { last_lnum, #last_line })
 
   vim.schedule(function()
     M._state.accepting = false
