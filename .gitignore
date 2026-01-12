@@ -1,3 +1,5 @@
 .vim/
 bench/.certs
 .env
+.dev/
+proxy/complere-proxy
